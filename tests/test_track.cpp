@@ -47,6 +47,17 @@ TEST_CASE("advance reports the latest compare and swap it applied") {
     CHECK_FALSE(m.compared());
 }
 
+TEST_CASE("a write puts its value in place, is counted, and is marked") {
+    Track t({5, 6, 7}, {{OpKind::Write, 0, 9}, {OpKind::Compare, 1, 2}, {OpKind::Write, 2, 1}});
+    const Marks m = t.advance(3);
+    CHECK(t.values() == std::vector<int>{9, 6, 1});
+    CHECK(t.writes() == 2);
+    CHECK(t.swaps() == 0);
+    CHECK(t.comparisons() == 1);
+    CHECK(m.written == std::vector<int>{0, 2});
+    CHECK_FALSE(m.swapped());
+}
+
 TEST_CASE("an empty trace is finished from the start") {
     Track t({1, 2}, {});
     CHECK(t.finished());

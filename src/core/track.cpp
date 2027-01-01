@@ -18,6 +18,10 @@ bool Track::step() {
         ++swaps_;
         std::swap(values_[op.a], values_[op.b]);
         break;
+    case OpKind::Write:
+        ++writes_;
+        values_[op.a] = op.b;
+        break;
     }
     return true;
 }
@@ -26,8 +30,11 @@ Marks Track::advance(int n) {
     Marks m;
     while (m.applied < n && !finished()) {
         const Op& op = ops_[pos_];
-        if (op.kind == OpKind::Compare) { m.compareA = op.a; m.compareB = op.b; }
-        else                            { m.swapA = op.a;    m.swapB = op.b; }
+        switch (op.kind) {
+        case OpKind::Compare: m.compareA = op.a; m.compareB = op.b; break;
+        case OpKind::Swap:    m.swapA = op.a;    m.swapB = op.b;    break;
+        case OpKind::Write:   m.written.push_back(op.a);            break;
+        }
         step();
         ++m.applied;
     }

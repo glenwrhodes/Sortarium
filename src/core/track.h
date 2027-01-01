@@ -10,6 +10,7 @@ namespace sortarium {
 struct Marks {
     int compareA = -1, compareB = -1; // latest pair compared in the batch
     int swapA = -1, swapB = -1;       // latest pair swapped in the batch
+    std::vector<int> written;         // every position written in the batch
     int applied = 0;                  // operations actually applied
 
     bool compared() const { return compareA >= 0; }
@@ -17,7 +18,7 @@ struct Marks {
 };
 
 // Replays a recorded trace on its starting array, one operation at a time,
-// counting comparisons and swaps as it goes.
+// counting comparisons, swaps and writes as it goes.
 class Track {
 public:
     Track(std::vector<int> initial, Trace ops);
@@ -33,6 +34,7 @@ public:
     std::size_t totalOps() const { return ops_.size(); }
     long comparisons() const { return comparisons_; }
     long swaps() const { return swaps_; }
+    long writes() const { return writes_; }
 
 private:
     std::vector<int> values_;
@@ -40,6 +42,7 @@ private:
     std::size_t pos_ = 0;
     long comparisons_ = 0;
     long swaps_ = 0;
+    long writes_ = 0;
 };
 
 } // namespace sortarium

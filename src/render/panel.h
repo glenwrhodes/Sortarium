@@ -19,17 +19,19 @@ struct PanelInfo {
     int maxValue = 0;
     long comparisons = 0;
     long swaps = 0;
+    long writes = 0;
     Marks marks;
 };
 
 PanelInfo panelFor(const std::string& name, const Track& track, int maxValue, const Marks& marks);
 
 // Bottom-aligned rainbow bars for `values` (each 1..maxValue) filling `area`.
-// Compared bars in `marks` are drawn white; swapped bars flash bright with a glow.
+// Compared bars in `marks` are drawn white; swapped bars flash bright with a glow;
+// written bars flash light with a white cap, where the value landed.
 void drawBars(SDL_Renderer* renderer, const SDL_Rect& area,
               const std::vector<int>& values, int maxValue, const Marks& marks = {});
 
-// Header (name on the left, counters on the right) above the bar chart.
+// Header (name, then a row of counters) above the bar chart.
 void drawPanel(SDL_Renderer* renderer, const SDL_Rect& area, const PanelInfo& info);
 
 // Clears to the background, draws one full-frame panel and the copyright footer.

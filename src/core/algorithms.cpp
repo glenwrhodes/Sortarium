@@ -1,5 +1,6 @@
 #include "core/algorithms.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace sortarium {
@@ -17,6 +18,21 @@ public:
         ops_.push_back({OpKind::Compare, i, j});
         return a_[i] > a_[j];
     }
+
+    // For values held outside the array (e.g. a spare copy): records a compare
+    // of positions i and j for display, and compares the given values.
+    bool greaterValues(int i, int vi, int j, int vj) {
+        ops_.push_back({OpKind::Compare, i, j});
+        return vi > vj;
+    }
+
+    void write(int i, int value) {
+        ops_.push_back({OpKind::Write, i, value});
+        a_[i] = value;
+    }
+
+    // Reading is free: it isn't an operation and isn't counted.
+    int value(int i) const { return a_[i]; }
 
     void swap(int i, int j) {
         ops_.push_back({OpKind::Swap, i, j});
@@ -73,11 +89,37 @@ Trace recordSelection(std::vector<int> values) {
     return r.take();
 }
 
+Trace recordMerge(std::vector<int> values) {
+    Recorder r(std::move(values));
+    const int n = r.size();
+    std::vector<int> spare;
+    // Bottom-up: merge neighbouring runs of 1, then 2, 4, ... until one run is left.
+    for (int width = 1; width < n; width *= 2) {
+        for (int lo = 0; lo + width < n; lo += 2 * width) {
+            const int mid = lo + width;
+            const int hi = std::min(lo + 2 * width, n);
+            spare.assign(hi - lo, 0);
+            for (int k = lo; k < hi; ++k) spare[k - lo] = r.value(k);
+
+            int i = lo, j = mid, k = lo;
+            while (i < mid && j < hi) {
+                // Take from the left on ties, which keeps the sort stable.
+                if (r.greaterValues(i, spare[i - lo], j, spare[j - lo])) r.write(k++, spare[j++ - lo]);
+                else                                                      r.write(k++, spare[i++ - lo]);
+            }
+            while (i < mid) r.write(k++, spare[i++ - lo]);
+            // Anything left on the right is already in place (k == j).
+        }
+    }
+    return r.take();
+}
+
 const std::vector<Algorithm>& algorithms() {
     static const std::vector<Algorithm> all = {
         {"bubble", "Bubble sort", recordBubble},
         {"insertion", "Insertion sort", recordInsertion},
         {"selection", "Selection sort", recordSelection},
+        {"merge", "Merge sort", recordMerge},
     };
     return all;
 }

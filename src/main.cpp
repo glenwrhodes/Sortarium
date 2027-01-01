@@ -165,8 +165,8 @@ int runFrames(const Options& o) {
         if (!savePng(off.surface(), path)) { std::fprintf(stderr, "failed to write %s\n", path.c_str()); return 1; }
         ++written;
     }
-    std::printf("wrote %d frame(s) to %s (%ld compares, %ld swaps, %s)\n", written,
-                o.framesDir.c_str(), track.comparisons(), track.swaps(),
+    std::printf("wrote %d frame(s) to %s (%ld compares, %ld swaps, %ld writes, %s)\n", written,
+                o.framesDir.c_str(), track.comparisons(), track.swaps(), track.writes(),
                 track.finished() ? "sorted" : "not finished");
     return 0;
 }

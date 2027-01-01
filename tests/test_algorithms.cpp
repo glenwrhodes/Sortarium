@@ -52,7 +52,7 @@ TEST_CASE("every algorithm's playback ends sorted for all kinds of input") {
 }
 
 TEST_CASE("algorithm registry") {
-    CHECK(algorithms().size() == 3);
+    CHECK(algorithms().size() == 4);
     REQUIRE(findAlgorithm("insertion") != nullptr);
     CHECK(std::string(findAlgorithm("insertion")->name) == "Insertion sort");
     CHECK(findAlgorithm("bogo") == nullptr);
@@ -78,6 +78,33 @@ TEST_CASE("insertion sort: n(n-1)/2 compares and swaps reversed, n-1 compares wh
     const Track sorted = playedBack(recordInsertion, ascending(6));
     CHECK(sorted.comparisons() == 5);
     CHECK(sorted.swaps() == 0);
+}
+
+TEST_CASE("merge sort: n/2 compares per level, writes but never swaps") {
+    // For n = 2^L there are L levels of merging. Every merge of two runs of m:
+    //  - reversed: each right value beats the whole left run -> m compares, 2m writes
+    //  - sorted:   the left run drains first -> m compares, m writes (right stays put)
+    for (int levels : {3, 6}) {
+        const int n = 1 << levels;
+        CAPTURE(n);
+        const Track rev = playedBack(recordMerge, reversed(n));
+        CHECK(rev.comparisons() == static_cast<long>(n / 2) * levels);
+        CHECK(rev.writes() == static_cast<long>(n) * levels);
+        CHECK(rev.swaps() == 0);
+        const Track sorted = playedBack(recordMerge, ascending(n));
+        CHECK(sorted.comparisons() == static_cast<long>(n / 2) * levels);
+        CHECK(sorted.writes() == static_cast<long>(n / 2) * levels);
+    }
+    // Far fewer compares than the quadratic sorts on a real shuffle.
+    const Track t = playedBack(recordMerge, makeShuffled(100, 42));
+    CHECK(t.comparisons() < 100 * 7);
+    CHECK(t.swaps() == 0);
+}
+
+TEST_CASE("the swap-based sorts never write") {
+    for (auto record : {recordBubble, recordInsertion, recordSelection}) {
+        CHECK(playedBack(record, makeShuffled(50, 3)).writes() == 0);
+    }
 }
 
 TEST_CASE("selection sort: always n(n-1)/2 compares, at most n-1 swaps") {
