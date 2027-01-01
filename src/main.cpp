@@ -33,16 +33,21 @@ struct Options {
     int count = 0; // 0 = until sorted, plus the hold
     int speed = 24; // operations per frame
     std::uint32_t seed = 42;
+    const Algorithm* algo = &algorithms().front();
 };
 
 void printUsage() {
-    std::puts("Sortarium 0.1 - (C) 2027 Tiny Moosh Games Inc.\n"
-              "usage:\n"
-              "  sortarium --check                     start up, self-test, exit (no window)\n"
-              "  sortarium --frames DIR [--count N] [--speed K] [--seed S]\n"
-              "                                        render the sort to DIR/frame_00000.png ...\n"
-              "                                        K operations per frame (default 24);\n"
-              "                                        stops when sorted, or after N frames");
+    std::string ids;
+    for (const Algorithm& a : algorithms()) ids += (ids.empty() ? "" : ", ") + std::string(a.id);
+    std::printf("Sortarium 0.1 - (C) 2027 Tiny Moosh Games Inc.\n"
+                "usage:\n"
+                "  sortarium --check                     start up, self-test, exit (no window)\n"
+                "  sortarium --frames DIR [--algo A] [--count N] [--speed K] [--seed S]\n"
+                "                                        render the sort to DIR/frame_00000.png ...\n"
+                "                                        A is one of: %s (default %s)\n"
+                "                                        K operations per frame (default 24);\n"
+                "                                        stops when sorted, or after N frames\n",
+                ids.c_str(), algorithms().front().id);
 }
 
 bool parsePositive(const char* name, const char* v, int& out) {
@@ -69,6 +74,10 @@ bool parseArgs(int argc, char** argv, Options& o) {
         } else if (a == "--seed") {
             const char* v = next("--seed"); if (!v) return false;
             o.seed = static_cast<std::uint32_t>(std::strtoul(v, nullptr, 10));
+        } else if (a == "--algo") {
+            const char* v = next("--algo"); if (!v) return false;
+            o.algo = findAlgorithm(v);
+            if (!o.algo) { std::fprintf(stderr, "unknown algorithm: %s\n", v); return false; }
         } else {
             std::fprintf(stderr, "unknown option: %s\n", a.c_str());
             return false;
@@ -93,13 +102,18 @@ int runCheck(std::uint32_t seed) {
         if (sorted[i] != i + 1) { std::fprintf(stderr, "check: shuffle is not 1..%d\n", kBars); return 1; }
     }
 
-    Track bubble(values, recordBubble(values));
-    while (bubble.step()) {}
-    if (bubble.values() != sorted) { std::fprintf(stderr, "check: bubble sort playback is not sorted\n"); return 1; }
+    for (const Algorithm& algo : algorithms()) {
+        Track t(values, algo.record(values));
+        while (t.step()) {}
+        if (t.values() != sorted) { std::fprintf(stderr, "check: %s playback is not sorted\n", algo.name); return 1; }
+    }
 
+    const Algorithm& first = algorithms().front();
+    Track track(values, first.record(values));
+    track.advance(static_cast<int>(track.totalOps() / 2));
     Offscreen off(kWidth, kHeight);
     if (!off.ok()) { std::fprintf(stderr, "check: offscreen renderer failed: %s\n", SDL_GetError()); return 1; }
-    drawFrame(off.renderer(), kWidth, kHeight, panelFor("Bubble sort", bubble, kBars, {}));
+    drawFrame(off.renderer(), kWidth, kHeight, panelFor(first.name, track, kBars, {}));
 
     SDL_Surface* s = off.surface();
     if (!sameColor(pixelAt(s, 1, 1), kBackground)) {
@@ -133,7 +147,7 @@ int runFrames(const Options& o) {
     if (!off.ok()) { std::fprintf(stderr, "offscreen renderer failed: %s\n", SDL_GetError()); return 1; }
 
     const std::vector<int> values = makeShuffled(kBars, o.seed);
-    Track track(values, recordBubble(values));
+    Track track(values, o.algo->record(values));
 
     // Frame 0 is the shuffled start; each later frame advances `speed` operations.
     int written = 0;
@@ -144,7 +158,7 @@ int runFrames(const Options& o) {
             if (track.finished() && held++ >= kHoldFrames) break;
             marks = track.advance(o.speed);
         }
-        drawFrame(off.renderer(), kWidth, kHeight, panelFor("Bubble sort", track, kBars, marks));
+        drawFrame(off.renderer(), kWidth, kHeight, panelFor(o.algo->name, track, kBars, marks));
         char name[32];
         std::snprintf(name, sizeof name, "frame_%05d.png", f);
         const std::string path = (std::filesystem::path(o.framesDir) / name).string();

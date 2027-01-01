@@ -49,4 +49,44 @@ Trace recordBubble(std::vector<int> values) {
     return r.take();
 }
 
+Trace recordInsertion(std::vector<int> values) {
+    Recorder r(std::move(values));
+    // Grow a sorted prefix: swap each new value left until it is in place.
+    for (int i = 1; i < r.size(); ++i) {
+        for (int j = i; j > 0 && r.greater(j - 1, j); --j) {
+            r.swap(j - 1, j);
+        }
+    }
+    return r.take();
+}
+
+Trace recordSelection(std::vector<int> values) {
+    Recorder r(std::move(values));
+    // Scan the unsorted part for its smallest value, then swap it into place.
+    for (int i = 0; i + 1 < r.size(); ++i) {
+        int smallest = i;
+        for (int j = i + 1; j < r.size(); ++j) {
+            if (r.greater(smallest, j)) smallest = j;
+        }
+        if (smallest != i) r.swap(i, smallest);
+    }
+    return r.take();
+}
+
+const std::vector<Algorithm>& algorithms() {
+    static const std::vector<Algorithm> all = {
+        {"bubble", "Bubble sort", recordBubble},
+        {"insertion", "Insertion sort", recordInsertion},
+        {"selection", "Selection sort", recordSelection},
+    };
+    return all;
+}
+
+const Algorithm* findAlgorithm(const std::string& id) {
+    for (const Algorithm& a : algorithms()) {
+        if (id == a.id) return &a;
+    }
+    return nullptr;
+}
+
 } // namespace sortarium
