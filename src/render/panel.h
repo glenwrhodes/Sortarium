@@ -54,10 +54,18 @@ void drawPanel(SDL_Renderer* renderer, const SDL_Rect& area, const PanelInfo& in
 // The panel rectangles of a cols x rows grid above the footer, row by row.
 std::vector<SDL_Rect> gridCells(int width, int height, int cols, int rows);
 
+// Live-mode status shown at the left of the footer.
+struct FooterStatus {
+    int speed = 0;
+    bool paused = false;
+};
+
 // Clears to the background, draws the panels in a cols x rows grid and the
 // copyright footer. Grid panels get a thin frame that turns green when done.
+// With a status, the footer also shows the speed and whether it's paused.
 void drawFrame(SDL_Renderer* renderer, int width, int height,
-               const std::vector<PanelInfo>& panels, int cols, int rows);
+               const std::vector<PanelInfo>& panels, int cols, int rows,
+               const FooterStatus* status = nullptr);
 // One full-frame panel.
 void drawFrame(SDL_Renderer* renderer, int width, int height, const PanelInfo& info);
 

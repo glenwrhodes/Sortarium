@@ -243,13 +243,23 @@ std::vector<SDL_Rect> gridCells(int width, int height, int cols, int rows) {
 }
 
 void drawFrame(SDL_Renderer* renderer, int width, int height,
-               const std::vector<PanelInfo>& panels, int cols, int rows) {
+               const std::vector<PanelInfo>& panels, int cols, int rows,
+               const FooterStatus* status) {
     SDL_SetRenderDrawColor(renderer, kBackground.r, kBackground.g, kBackground.b, 255);
     SDL_RenderClear(renderer);
 
     const int fs = footerScaleFor(height);
-    drawText(renderer, (width - textWidth(kCopyright, fs)) / 2, footerTop(width, height),
-             kCopyright, fs, kFooterColor);
+    const int fy = footerTop(width, height);
+    drawText(renderer, (width - textWidth(kCopyright, fs)) / 2, fy, kCopyright, fs, kFooterColor);
+    if (status) {
+        int x = contentArea(width, height).x;
+        x += drawText(renderer, x, fy, "Speed ", fs, kFooterColor) + kGlyphSpacing * fs;
+        x += drawText(renderer, x, fy, std::to_string(status->speed), fs, kLabelColor);
+        if (status->paused) {
+            x += 3 * kGlyphHeight * fs;
+            drawText(renderer, x, fy, "PAUSED", fs, kGoldColor);
+        }
+    }
 
     const std::vector<SDL_Rect> cells = gridCells(width, height, cols, rows);
     const bool grid = cells.size() > 1;

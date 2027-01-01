@@ -1,0 +1,12 @@
+# Drives every key once through the window loop, then quits.
+5   tab
+10  tab
+15  space
+18  right
+21  right
+25  space
+30  r
+33  plus
+36  minus
+40  3
+45  escape

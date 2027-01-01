@@ -8,11 +8,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "core/algorithms.h"
+#include "core/keyscript.h"
 #include "core/lineup.h"
+#include "core/session.h"
 #include "core/shuffle.h"
 #include "core/track.h"
 #include "render/offscreen.h"
@@ -25,17 +30,14 @@ namespace {
 
 constexpr int kBars = 100;
 constexpr int kHoldFrames = 30; // frames of the finished result at the end
-
-enum class View { Single, All, Race };
-
-std::vector<const Algorithm*> defaultRace() {
-    return {findAlgorithm("bubble"), findAlgorithm("insertion"), findAlgorithm("merge"),
-            findAlgorithm("quick")};
-}
+constexpr const char* kWindowTitle =
+    "Sortarium  -  Tab view   1-8 algorithm   Space pause   Right step   +/- speed   R shuffle";
 
 struct Options {
     bool check = false;
+    bool help = false;
     std::string framesDir;
+    std::string keysFile;
     int count = 0; // 0 = until sorted, plus the hold
     int speed = 24; // operations per frame
     std::uint32_t seed = 42;
@@ -45,44 +47,14 @@ struct Options {
     std::vector<const Algorithm*> race = defaultRace();
 };
 
-// Which algorithms a view shows, in what grid, and with which extras.
-struct Layout {
-    std::vector<const Algorithm*> algos;
-    int cols = 1, rows = 1;
-    bool progress = false; // progress bar on each panel
-    bool places = false;   // 1st/2nd/... badges as they finish
-};
-
-Layout layoutFor(View view, const Options& o) {
-    Layout l;
-    switch (view) {
-    case View::All:
-        for (const Algorithm& a : algorithms()) l.algos.push_back(&a);
-        l.cols = 4;
-        l.rows = 2;
-        l.progress = true;
-        break;
-    case View::Race:
-        l.algos = o.race;
-        l.cols = 2;
-        l.rows = 2;
-        l.progress = true;
-        l.places = true;
-        break;
-    case View::Single:
-        l.algos = {o.algo};
-        break;
-    }
-    return l;
-}
-
 void printUsage() {
     std::string ids;
     for (const Algorithm& a : algorithms()) ids += (ids.empty() ? "" : ", ") + std::string(a.id);
     std::printf("Sortarium 0.1 - (C) 2027 Tiny Moosh Games Inc.\n"
                 "usage:\n"
+                "  sortarium [options]                   open the window and play live\n"
+                "  sortarium --frames DIR [options]      render to DIR/frame_00000.png ... (no window)\n"
                 "  sortarium --check                     start up, self-test, exit (no window)\n"
-                "  sortarium --frames DIR [options]      render to DIR/frame_00000.png ...\n"
                 "options:\n"
                 "  --view single|all|race   one algorithm (default), all eight in a grid,\n"
                 "                           or a race of four with 1st-4th badges\n"
@@ -93,8 +65,17 @@ void printUsage() {
                 "  --speed K                operations per frame (default 24)\n"
                 "  --count N                stop after N frames (default: when all are sorted)\n"
                 "  --seed S                 shuffle seed (default 42)\n"
+                "  --keys FILE              play timed key presses from FILE (lines of: FRAME KEY)\n"
+                "keys: Tab view, 1-8 algorithm, Space pause, Right step (paused), +/- speed,\n"
+                "      R reshuffle, Esc quit\n"
                 "algorithms: %s\n",
                 algorithms().front().id, ids.c_str());
+}
+
+bool parsePositive(const char* name, const char* v, int& out) {
+    out = std::atoi(v);
+    if (out < 1) { std::fprintf(stderr, "%s must be at least 1\n", name); return false; }
+    return true;
 }
 
 // "1920x1080" -> width, height. Sizes from 320x240 to 7680x4320.
@@ -128,12 +109,6 @@ bool parseRace(const std::string& v, std::vector<const Algorithm*>& out) {
     return true;
 }
 
-bool parsePositive(const char* name, const char* v, int& out) {
-    out = std::atoi(v);
-    if (out < 1) { std::fprintf(stderr, "%s must be at least 1\n", name); return false; }
-    return true;
-}
-
 bool parseArgs(int argc, char** argv, Options& o) {
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -143,8 +118,12 @@ bool parseArgs(int argc, char** argv, Options& o) {
         };
         if (a == "--check") {
             o.check = true;
+        } else if (a == "--help" || a == "-h") {
+            o.help = true;
         } else if (a == "--frames") {
             const char* v = next("--frames"); if (!v) return false; o.framesDir = v;
+        } else if (a == "--keys") {
+            const char* v = next("--keys"); if (!v) return false; o.keysFile = v;
         } else if (a == "--count") {
             const char* v = next("--count"); if (!v || !parsePositive("--count", v, o.count)) return false;
         } else if (a == "--speed") {
@@ -176,8 +155,11 @@ bool parseArgs(int argc, char** argv, Options& o) {
     return true;
 }
 
-void drawLineup(const Offscreen& off, const Lineup& lineup, const Layout& layout,
-                const std::vector<Marks>& marks) {
+// ---------------------------------------------------------------- drawing --
+
+void drawLineup(SDL_Renderer* renderer, int width, int height, const Lineup& lineup,
+                const Layout& layout, const std::vector<Marks>& marks,
+                const FooterStatus* status = nullptr) {
     std::vector<PanelInfo> panels;
     for (std::size_t i = 0; i < lineup.size(); ++i) {
         PanelInfo p = panelFor(lineup.algorithm(i).name, lineup.track(i), kBars,
@@ -189,8 +171,10 @@ void drawLineup(const Offscreen& off, const Lineup& lineup, const Layout& layout
         }
         panels.push_back(p);
     }
-    drawFrame(off.renderer(), off.width(), off.height(), panels, layout.cols, layout.rows);
+    drawFrame(renderer, width, height, panels, layout.cols, layout.rows, status);
 }
+
+// ------------------------------------------------------------------ check --
 
 // Colour at (x,y) of an RGBA32 surface.
 SDL_Color pixelAt(SDL_Surface* s, int x, int y) {
@@ -223,8 +207,8 @@ int runCheck(const Options& o) {
         if (t.values() != sorted) { std::fprintf(stderr, "check: %s playback is not sorted\n", algo.name); return 1; }
     }
 
-    const int kWidth = 1280, kHeight = 720;
-    Offscreen off(kWidth, kHeight);
+    const int w = 1280, h = 720;
+    Offscreen off(w, h);
     if (!off.ok()) { std::fprintf(stderr, "check: offscreen renderer failed: %s\n", SDL_GetError()); return 1; }
     SDL_Surface* s = off.surface();
     auto isTitle = [](SDL_Color c) { return sameColor(c, kTitleColor); };
@@ -232,22 +216,20 @@ int runCheck(const Options& o) {
     auto notBackground = [](SDL_Color c) { return !sameColor(c, kBackground); };
 
     // Single view, half way through the first algorithm.
-    Options singleOpts = o;
-    singleOpts.algo = &algorithms().front();
-    const Layout single = layoutFor(View::Single, singleOpts);
+    const Layout single = layoutFor(View::Single, nullptr, {});
     Lineup one(single.algos, values);
     one.advance(static_cast<int>(one.track(0).totalOps() / 2));
-    drawLineup(off, one, single, {});
+    drawLineup(off.renderer(), w, h, one, single, {});
     if (!sameColor(pixelAt(s, 1, 1), kBackground)) { std::fprintf(stderr, "check: corner is not background\n"); return 1; }
-    if (countPixels(s, {0, 0, kWidth, 70}, isTitle) == 0) { std::fprintf(stderr, "check: no title or counters drawn\n"); return 1; }
-    if (countPixels(s, {0, kHeight - 40, kWidth, 40}, isFooter) == 0) { std::fprintf(stderr, "check: no copyright footer drawn\n"); return 1; }
-    if (countPixels(s, {0, kHeight / 3, kWidth, kHeight / 3}, notBackground) < 10000) { std::fprintf(stderr, "check: bars missing\n"); return 1; }
+    if (countPixels(s, {0, 0, w, 70}, isTitle) == 0) { std::fprintf(stderr, "check: no title or counters drawn\n"); return 1; }
+    if (countPixels(s, {0, h - 40, w, 40}, isFooter) == 0) { std::fprintf(stderr, "check: no copyright footer drawn\n"); return 1; }
+    if (countPixels(s, {0, h / 3, w, h / 3}, notBackground) < 10000) { std::fprintf(stderr, "check: bars missing\n"); return 1; }
 
     // All-eight view part way through: every grid cell has a title and bars.
-    const Layout all = layoutFor(View::All, o);
+    const Layout all = layoutFor(View::All, nullptr, {});
     Lineup eight(all.algos, values);
-    drawLineup(off, eight, all, eight.advance(500));
-    const std::vector<SDL_Rect> cells = gridCells(kWidth, kHeight, all.cols, all.rows);
+    drawLineup(off.renderer(), w, h, eight, all, eight.advance(500));
+    const std::vector<SDL_Rect> cells = gridCells(w, h, all.cols, all.rows);
     for (std::size_t i = 0; i < cells.size(); ++i) {
         const SDL_Rect& c = cells[i];
         const SDL_Rect top{c.x, c.y, c.w, 30};
@@ -261,12 +243,10 @@ int runCheck(const Options& o) {
     // A whole race at 1920x1080: the winner's panel shows the gold badge.
     Offscreen big(1920, 1080);
     if (!big.ok()) { std::fprintf(stderr, "check: 1080p renderer failed: %s\n", SDL_GetError()); return 1; }
-    Options raceOpts = o;
-    raceOpts.race = defaultRace();
-    const Layout race = layoutFor(View::Race, raceOpts);
+    const Layout race = layoutFor(View::Race, nullptr, defaultRace());
     Lineup racers(race.algos, values);
     while (!racers.allFinished()) racers.advance(24);
-    drawLineup(big, racers, race, {});
+    drawLineup(big.renderer(), 1920, 1080, racers, race, {});
     const std::vector<SDL_Rect> raceCells = gridCells(1920, 1080, race.cols, race.rows);
     for (std::size_t i = 0; i < racers.size(); ++i) {
         const int gold = countPixels(big.surface(), raceCells[i],
@@ -280,36 +260,175 @@ int runCheck(const Options& o) {
     return 0;
 }
 
-int runFrames(const Options& o) {
+// -------------------------------------------------------- the frame loop --
+
+// Where the loop's frames go: the window, or PNG files.
+class Sink {
+public:
+    virtual ~Sink() = default;
+    virtual SDL_Renderer* renderer() = 0;
+    // Called after each frame is drawn. Returns false on failure.
+    virtual bool finishFrame(int frame) = 0;
+    // PNG output stops once everything is sorted; the window waits for the user.
+    virtual bool stopsWhenDone() const = 0;
+};
+
+class PngSink : public Sink {
+public:
+    PngSink(int w, int h, std::string dir) : off_(w, h), dir_(std::move(dir)) {}
+    bool ok() const { return off_.ok(); }
+    SDL_Renderer* renderer() override { return off_.renderer(); }
+    bool finishFrame(int frame) override {
+        char name[32];
+        std::snprintf(name, sizeof name, "frame_%05d.png", frame);
+        const std::string path = (std::filesystem::path(dir_) / name).string();
+        if (!savePng(off_.surface(), path)) { std::fprintf(stderr, "failed to write %s\n", path.c_str()); return false; }
+        ++written_;
+        return true;
+    }
+    bool stopsWhenDone() const override { return true; }
+    int written() const { return written_; }
+
+private:
+    Offscreen off_;
+    std::string dir_;
+    int written_ = 0;
+};
+
+class WindowSink : public Sink {
+public:
+    WindowSink(int w, int h) {
+        window_ = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
+                                   SDL_WINDOW_RESIZABLE);
+        if (!window_) return;
+        renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+        if (!renderer_) renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_SOFTWARE);
+        // Draw at the chosen size whatever the window's size; SDL scales it to fit.
+        if (renderer_) SDL_RenderSetLogicalSize(renderer_, w, h);
+        last_ = SDL_GetTicks64();
+    }
+    ~WindowSink() override {
+        if (renderer_) SDL_DestroyRenderer(renderer_);
+        if (window_) SDL_DestroyWindow(window_);
+    }
+    bool ok() const { return window_ && renderer_; }
+    SDL_Renderer* renderer() override { return renderer_; }
+    bool finishFrame(int) override {
+        // About 60 frames a second, even without vsync.
+        const Uint64 now = SDL_GetTicks64();
+        if (now - last_ < 16) SDL_Delay(static_cast<Uint32>(16 - (now - last_)));
+        last_ = SDL_GetTicks64();
+        return true;
+    }
+    bool stopsWhenDone() const override { return false; }
+
+private:
+    SDL_Window* window_ = nullptr;
+    SDL_Renderer* renderer_ = nullptr;
+    Uint64 last_ = 0;
+};
+
+SDL_Keycode keycodeFor(const std::string& name) {
+    if (name == "tab") return SDLK_TAB;
+    if (name == "space") return SDLK_SPACE;
+    if (name == "right") return SDLK_RIGHT;
+    if (name == "plus") return SDLK_PLUS;
+    if (name == "minus") return SDLK_MINUS;
+    if (name == "r") return SDLK_r;
+    if (name == "escape") return SDLK_ESCAPE;
+    if (name.size() == 1 && name[0] >= '1' && name[0] <= '8') return SDLK_1 + (name[0] - '1');
+    return SDLK_UNKNOWN;
+}
+
+// The one place keys turn into commands, for real and scripted presses alike.
+std::optional<Command> commandFor(SDL_Keycode key) {
+    switch (key) {
+    case SDLK_TAB:    return Command{Action::NextView};
+    case SDLK_SPACE:  return Command{Action::TogglePause};
+    case SDLK_RIGHT:  return Command{Action::Step};
+    case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS:  return Command{Action::Faster};
+    case SDLK_MINUS: case SDLK_KP_MINUS:                  return Command{Action::Slower};
+    case SDLK_r:      return Command{Action::Reshuffle};
+    case SDLK_ESCAPE: return Command{Action::Quit};
+    default: break;
+    }
+    if (key >= SDLK_1 && key <= SDLK_8) return Command{Action::SelectAlgorithm, static_cast<int>(key - SDLK_1)};
+    if (key >= SDLK_KP_1 && key <= SDLK_KP_8) return Command{Action::SelectAlgorithm, static_cast<int>(key - SDLK_KP_1)};
+    return std::nullopt;
+}
+
+// A scripted press goes into SDL's event queue like a real one.
+void pushKey(const std::string& name) {
+    SDL_Event e{};
+    e.type = SDL_KEYDOWN;
+    e.key.state = SDL_PRESSED;
+    e.key.keysym.sym = keycodeFor(name);
+    e.key.keysym.scancode = SDL_GetScancodeFromKey(e.key.keysym.sym);
+    SDL_PushEvent(&e);
+}
+
+// Draws frames until quit, the frame limit, or (for PNG output) everything is
+// sorted and the script has nothing left to press.
+int runLoop(const Options& o, Sink& sink, const KeyScript& script, bool showStatus, Session& session) {
+    std::size_t nextKey = 0;
+    int held = 0;
+    for (int frame = 0; o.count == 0 || frame < o.count; ++frame) {
+        while (nextKey < script.presses.size() && script.presses[nextKey].frame <= frame) {
+            std::printf("frame %d: %s\n", frame, script.presses[nextKey].key.c_str());
+            pushKey(script.presses[nextKey++].key);
+        }
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_QUIT) session.apply({Action::Quit});
+            else if (e.type == SDL_KEYDOWN) {
+                if (const auto c = commandFor(e.key.keysym.sym)) session.apply(*c);
+            }
+        }
+        if (session.quitRequested()) break;
+
+        std::vector<Marks> marks;
+        if (frame > 0) {
+            // Nothing more will happen once all are sorted (or paused) and the
+            // script is used up: hold the last picture briefly, then stop.
+            const bool settled = session.lineup().allFinished() || session.paused();
+            if (sink.stopsWhenDone() && settled && nextKey == script.presses.size()) {
+                if (held++ >= kHoldFrames) break;
+            } else {
+                held = 0;
+            }
+            marks = session.tick();
+        }
+        const FooterStatus status{session.speed(), session.paused()};
+        drawLineup(sink.renderer(), o.width, o.height, session.lineup(), session.layout(), marks,
+                   showStatus ? &status : nullptr);
+        if (!sink.finishFrame(frame)) return 1;
+    }
+    return 0;
+}
+
+SessionConfig configFrom(const Options& o) {
+    SessionConfig c;
+    c.view = o.view;
+    c.single = o.algo;
+    c.race = o.race;
+    c.seed = o.seed;
+    c.speed = o.speed;
+    c.bars = kBars;
+    return c;
+}
+
+int runFrames(const Options& o, const KeyScript& script) {
     std::error_code ec;
     std::filesystem::create_directories(o.framesDir, ec);
     if (ec) { std::fprintf(stderr, "cannot create %s: %s\n", o.framesDir.c_str(), ec.message().c_str()); return 1; }
+    PngSink sink(o.width, o.height, o.framesDir);
+    if (!sink.ok()) { std::fprintf(stderr, "offscreen renderer failed: %s\n", SDL_GetError()); return 1; }
 
-    Offscreen off(o.width, o.height);
-    if (!off.ok()) { std::fprintf(stderr, "offscreen renderer failed: %s\n", SDL_GetError()); return 1; }
+    Session session(configFrom(o));
+    const int rc = runLoop(o, sink, script, !o.keysFile.empty(), session);
 
-    const Layout layout = layoutFor(o.view, o);
-    Lineup lineup(layout.algos, makeShuffled(kBars, o.seed));
-
-    // Frame 0 is the shuffled start; each later frame advances every unfinished
-    // track by `speed` operations. Stops once all are sorted, after a hold.
-    int written = 0;
-    int held = 0;
-    for (int f = 0; o.count == 0 || f < o.count; ++f) {
-        std::vector<Marks> marks;
-        if (f > 0) {
-            if (lineup.allFinished() && held++ >= kHoldFrames) break;
-            marks = lineup.advance(o.speed);
-        }
-        drawLineup(off, lineup, layout, marks);
-        char name[32];
-        std::snprintf(name, sizeof name, "frame_%05d.png", f);
-        const std::string path = (std::filesystem::path(o.framesDir) / name).string();
-        if (!savePng(off.surface(), path)) { std::fprintf(stderr, "failed to write %s\n", path.c_str()); return 1; }
-        ++written;
-    }
-
-    std::printf("wrote %d frame(s) to %s\n", written, o.framesDir.c_str());
+    std::printf("wrote %d frame(s) to %s\n", sink.written(), o.framesDir.c_str());
+    const Lineup& lineup = session.lineup();
     for (std::size_t i = 0; i < lineup.size(); ++i) {
         const Track& t = lineup.track(i);
         std::printf("  %-16s %6ld compares %6ld swaps %6ld writes  %s\n", lineup.algorithm(i).name,
@@ -317,7 +436,25 @@ int runFrames(const Options& o) {
                     t.finished() ? ("done, place " + std::to_string(lineup.place(i))).c_str()
                                  : "not finished");
     }
-    return 0;
+    return rc;
+}
+
+int runWindow(const Options& o, const KeyScript& script) {
+    std::printf("video driver: %s\n", SDL_GetCurrentVideoDriver());
+    WindowSink sink(o.width, o.height);
+    if (!sink.ok()) { std::fprintf(stderr, "cannot open the window: %s\n", SDL_GetError()); return 1; }
+    Session session(configFrom(o));
+    return runLoop(o, sink, script, true, session);
+}
+
+bool loadScript(const std::string& path, KeyScript& out) {
+    std::ifstream in(path);
+    if (!in) { std::fprintf(stderr, "cannot read key script %s\n", path.c_str()); return false; }
+    std::stringstream text;
+    text << in.rdbuf();
+    out = parseKeyScript(text.str());
+    if (!out.error.empty()) { std::fprintf(stderr, "%s: %s\n", path.c_str(), out.error.c_str()); return false; }
+    return true;
 }
 
 } // namespace
@@ -325,12 +462,21 @@ int runFrames(const Options& o) {
 int main(int argc, char** argv) {
     Options o;
     if (!parseArgs(argc, argv, o)) { printUsage(); return 2; }
-    if (!o.check && o.framesDir.empty()) { printUsage(); return 0; }
+    if (o.help) { printUsage(); return 0; }
+    KeyScript script;
+    if (!o.keysFile.empty() && !loadScript(o.keysFile, script)) return 2;
 
-    // Headless modes initialise no SDL subsystems at all: no video, so no window is possible.
     SDL_SetMainReady();
-    if (SDL_Init(0) != 0) { std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError()); return 1; }
-    const int rc = o.check ? runCheck(o) : runFrames(o);
+    int rc;
+    if (o.check || !o.framesDir.empty()) {
+        // Headless modes never initialise video, so no window is possible.
+        // PNG output still uses SDL's event queue, which carries scripted keys.
+        if (SDL_Init(o.check ? 0 : SDL_INIT_EVENTS) != 0) { std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError()); return 1; }
+        rc = o.check ? runCheck(o) : runFrames(o, script);
+    } else {
+        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) { std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError()); return 1; }
+        rc = runWindow(o, script);
+    }
     SDL_Quit();
     return rc;
 }

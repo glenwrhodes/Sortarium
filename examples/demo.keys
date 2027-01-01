@@ -1,0 +1,14 @@
+# A short tour for filming, at 60 frames a second:
+#   sortarium --frames out --keys examples/demo.keys --size 1920x1080
+# Lines are FRAME KEY. Keys: tab space right plus minus r 1-8 escape.
+
+60   tab     # Single -> All Eight
+200  tab     # All Eight -> Race
+260  space   # pause
+290  right   # step one operation at a time
+310  right
+330  right
+360  space   # run again
+400  r       # reshuffle: the race restarts on a new shuffle
+460  plus    # faster: 48 operations a frame
+520  plus    # faster: 96

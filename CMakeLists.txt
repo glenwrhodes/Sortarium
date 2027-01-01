@@ -19,7 +19,9 @@ FetchContent_MakeAvailable(SDL2)
 add_library(sortarium_core STATIC
     src/core/algorithms.cpp
     src/core/font.cpp
+    src/core/keyscript.cpp
     src/core/lineup.cpp
+    src/core/session.cpp
     src/core/rainbow.cpp
     src/core/shuffle.cpp
     src/core/track.cpp)
@@ -47,9 +49,23 @@ add_executable(sortarium_tests
     tests/test_font.cpp
     tests/test_lineup.cpp
     tests/test_rainbow.cpp
+    tests/test_session.cpp
     tests/test_shuffle.cpp
     tests/test_track.cpp)
 target_include_directories(sortarium_tests PRIVATE third_party)
 target_link_libraries(sortarium_tests PRIVATE sortarium_core)
 add_test(NAME unit COMMAND sortarium_tests)
 add_test(NAME check COMMAND sortarium --check)
+
+# The window loop, driven by a key script, on SDL's invisible offscreen video
+# driver. It must never fall back to a real window: the test only passes if
+# the program reports the offscreen driver.
+add_test(NAME window COMMAND sortarium --keys ${CMAKE_SOURCE_DIR}/tests/window_smoke.keys --size 320x240)
+set_tests_properties(window PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
+    PASS_REGULAR_EXPRESSION "video driver: offscreen"
+    FAIL_REGULAR_EXPRESSION "cannot open|SDL_Init failed")
+
+# The same script through PNG output.
+add_test(NAME keys_frames COMMAND sortarium --frames ${CMAKE_BINARY_DIR}/test_key_frames
+    --keys ${CMAKE_SOURCE_DIR}/tests/window_smoke.keys --size 320x240)
