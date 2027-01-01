@@ -24,9 +24,36 @@
 #include "render/panel.h"
 #include "render/png.h"
 
+#if defined(_WIN32) && defined(SORTARIUM_GUI)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 using namespace sortarium;
 
 namespace {
+
+// Whether printed text goes anywhere. The windowed Windows build has no console
+// of its own: it writes to a file or pipe it was given, or else attaches to the
+// terminal that started it. Started from Explorer it has neither.
+bool g_hasOutput = true;
+
+void connectOutput() {
+#if defined(_WIN32) && defined(SORTARIUM_GUI)
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    const DWORD type = (out && out != INVALID_HANDLE_VALUE) ? GetFileType(out) : FILE_TYPE_UNKNOWN;
+    if (type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE) return; // the C runtime already writes there
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        FILE* f = nullptr;
+        freopen_s(&f, "CONOUT$", "w", stdout);
+        freopen_s(&f, "CONOUT$", "w", stderr);
+        std::puts(""); // the terminal's prompt is already printed; start on a fresh line
+        return;
+    }
+    g_hasOutput = false;
+#endif
+}
 
 constexpr int kBars = 100;
 constexpr int kHoldFrames = 30; // frames of the finished result at the end
@@ -442,7 +469,13 @@ int runFrames(const Options& o, const KeyScript& script) {
 int runWindow(const Options& o, const KeyScript& script) {
     std::printf("video driver: %s\n", SDL_GetCurrentVideoDriver());
     WindowSink sink(o.width, o.height);
-    if (!sink.ok()) { std::fprintf(stderr, "cannot open the window: %s\n", SDL_GetError()); return 1; }
+    if (!sink.ok()) {
+        const std::string why = std::string("Cannot open the window: ") + SDL_GetError();
+        std::fprintf(stderr, "%s\n", why.c_str());
+        // Started from Explorer nobody sees stderr, so say it in a message box.
+        if (!g_hasOutput) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Sortarium", why.c_str(), nullptr);
+        return 1;
+    }
     Session session(configFrom(o));
     return runLoop(o, sink, script, true, session);
 }
@@ -460,6 +493,7 @@ bool loadScript(const std::string& path, KeyScript& out) {
 } // namespace
 
 int main(int argc, char** argv) {
+    connectOutput();
     Options o;
     if (!parseArgs(argc, argv, o)) { printUsage(); return 2; }
     if (o.help) { printUsage(); return 0; }
