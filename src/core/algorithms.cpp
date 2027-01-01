@@ -34,6 +34,9 @@ public:
     // Reading is free: it isn't an operation and isn't counted.
     int value(int i) const { return a_[i]; }
 
+    // Display marker for the current pivot position (-1 clears it).
+    void markPivot(int i) { ops_.push_back({OpKind::Pivot, i, 0}); }
+
     void swap(int i, int j) {
         ops_.push_back({OpKind::Swap, i, j});
         std::swap(a_[i], a_[j]);
@@ -114,12 +117,69 @@ Trace recordMerge(std::vector<int> values) {
     return r.take();
 }
 
+namespace {
+
+// Lomuto partition of [lo, hi] around the middle value, then recurse.
+void quickRange(Recorder& r, int lo, int hi) {
+    if (lo >= hi) return;
+    const int mid = lo + (hi - lo) / 2;
+    r.markPivot(mid);
+    if (mid != hi) r.swap(mid, hi); // park the pivot at the end (the marker follows it)
+
+    int store = lo; // everything left of `store` is smaller than the pivot
+    for (int j = lo; j < hi; ++j) {
+        if (r.greater(hi, j)) { // value at j < pivot
+            if (store != j) r.swap(store, j);
+            ++store;
+        }
+    }
+    if (store != hi) r.swap(store, hi); // pivot lands in its final place
+    quickRange(r, lo, store - 1);
+    quickRange(r, store + 1, hi);
+}
+
+// Push the value at `root` down until both children are smaller (max-heap of `size`).
+void siftDown(Recorder& r, int root, int size) {
+    for (;;) {
+        int child = 2 * root + 1;
+        if (child >= size) return;
+        if (child + 1 < size && r.greater(child + 1, child)) ++child;
+        if (!r.greater(child, root)) return;
+        r.swap(root, child);
+        root = child;
+    }
+}
+
+} // namespace
+
+Trace recordQuick(std::vector<int> values) {
+    Recorder r(std::move(values));
+    quickRange(r, 0, r.size() - 1);
+    r.markPivot(-1);
+    return r.take();
+}
+
+Trace recordHeap(std::vector<int> values) {
+    Recorder r(std::move(values));
+    const int n = r.size();
+    // Phase 1: pile the array into a max-heap, largest value at position 0.
+    for (int i = n / 2 - 1; i >= 0; --i) siftDown(r, i, n);
+    // Phase 2: move the largest to the end of the heap, shrink it, repair it.
+    for (int end = n - 1; end > 0; --end) {
+        r.swap(0, end);
+        siftDown(r, 0, end);
+    }
+    return r.take();
+}
+
 const std::vector<Algorithm>& algorithms() {
     static const std::vector<Algorithm> all = {
         {"bubble", "Bubble sort", recordBubble},
         {"insertion", "Insertion sort", recordInsertion},
         {"selection", "Selection sort", recordSelection},
         {"merge", "Merge sort", recordMerge},
+        {"quick", "Quick sort", recordQuick},
+        {"heap", "Heap sort", recordHeap},
     };
     return all;
 }

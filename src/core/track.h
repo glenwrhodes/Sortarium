@@ -25,7 +25,9 @@ public:
 
     // Applies the next operation. Returns false (and does nothing) once finished.
     bool step();
-    // Applies up to n operations and reports what they touched.
+    // Applies up to n counted operations (Pivot markers are free) and reports
+    // what they touched. Markers right after the batch are applied too, so a
+    // newly chosen pivot shows before its first compare.
     Marks advance(int n);
 
     bool finished() const { return pos_ >= ops_.size(); }
@@ -35,6 +37,8 @@ public:
     long comparisons() const { return comparisons_; }
     long swaps() const { return swaps_; }
     long writes() const { return writes_; }
+    // Position of the current pivot bar, or -1. Follows the bar when it is swapped.
+    int pivot() const { return pivot_; }
 
 private:
     std::vector<int> values_;
@@ -43,6 +47,7 @@ private:
     long comparisons_ = 0;
     long swaps_ = 0;
     long writes_ = 0;
+    int pivot_ = -1;
 };
 
 } // namespace sortarium

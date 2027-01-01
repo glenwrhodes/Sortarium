@@ -12,6 +12,8 @@ Trace recordBubble(std::vector<int> values);
 Trace recordInsertion(std::vector<int> values);
 Trace recordSelection(std::vector<int> values);
 Trace recordMerge(std::vector<int> values); // bottom-up; uses Write, never Swap
+Trace recordQuick(std::vector<int> values); // Lomuto, middle pivot; marks each pivot
+Trace recordHeap(std::vector<int> values);  // max-heap, then extract to the right
 
 struct Algorithm {
     const char* id;   // command-line name, e.g. "bubble"

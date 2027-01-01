@@ -58,6 +58,30 @@ TEST_CASE("a write puts its value in place, is counted, and is marked") {
     CHECK_FALSE(m.swapped());
 }
 
+TEST_CASE("the pivot marker follows its bar, is not counted, and is free") {
+    Track t({3, 1, 2}, {{OpKind::Pivot, 0, 0},
+                        {OpKind::Swap, 0, 2},    // pivot bar moves to 2
+                        {OpKind::Compare, 1, 2},
+                        {OpKind::Pivot, -1, 0}}); // cleared
+    CHECK(t.pivot() == -1);
+
+    // One counted op per batch; the leading marker is free.
+    Marks m = t.advance(1);
+    CHECK(m.applied == 1);
+    CHECK(m.swapped());
+    CHECK(t.pivot() == 2);
+    CHECK(t.values()[t.pivot()] == 3);
+
+    // The trailing marker is applied with the last counted op, finishing the track.
+    m = t.advance(1);
+    CHECK(m.applied == 1);
+    CHECK(t.finished());
+    CHECK(t.pivot() == -1);
+    CHECK(t.comparisons() == 1);
+    CHECK(t.swaps() == 1);
+    CHECK(t.writes() == 0);
+}
+
 TEST_CASE("an empty trace is finished from the start") {
     Track t({1, 2}, {});
     CHECK(t.finished());

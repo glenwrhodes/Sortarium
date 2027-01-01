@@ -30,10 +30,33 @@ bool isWritten(const Marks& m, int i) {
 
 } // namespace
 
-void drawBars(SDL_Renderer* renderer, const SDL_Rect& area,
-              const std::vector<int>& values, int maxValue, const Marks& marks) {
+// A filled upward triangle with its tip at (cx, top).
+static void drawTriangleUp(SDL_Renderer* renderer, int cx, int top, int halfWidth, int height) {
+    for (int row = 0; row < height; ++row) {
+        const int half = (row * halfWidth + height / 2) / std::max(1, height - 1);
+        const SDL_Rect line{cx - half, top + row, 2 * half + 1, 1};
+        SDL_RenderFillRect(renderer, &line);
+    }
+}
+
+void drawBars(SDL_Renderer* renderer, const SDL_Rect& fullArea,
+              const std::vector<int>& values, int maxValue, const Marks& marks, int pivot) {
     const int n = static_cast<int>(values.size());
-    if (n == 0 || maxValue <= 0 || area.w <= 0 || area.h <= 0) return;
+    if (n == 0 || maxValue <= 0 || fullArea.w <= 0 || fullArea.h <= 0) return;
+
+    // Keep a strip under the bars for the pivot marker, sized to the bar width.
+    const int slot = fullArea.w / n;
+    const int markerH = std::max(5, slot);
+    const int markerGap = std::max(2, markerH / 3);
+    const SDL_Rect area{fullArea.x, fullArea.y, fullArea.w, fullArea.h - markerH - markerGap};
+    if (area.h <= 0) return;
+
+    if (pivot >= 0 && pivot < n) {
+        const BarGeometry g = barAt(area, pivot, n);
+        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+        drawTriangleUp(renderer, g.x + g.w / 2, area.y + area.h + markerGap,
+                       std::max(3, slot * 3 / 4), markerH);
+    }
 
     // Swap glow: a translucent full-height column behind each swapped bar.
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -80,6 +103,7 @@ PanelInfo panelFor(const std::string& name, const Track& track, int maxValue, co
     info.swaps = track.swaps();
     info.writes = track.writes();
     info.marks = marks;
+    info.pivot = track.pivot();
     return info;
 }
 
@@ -107,7 +131,7 @@ void drawPanel(SDL_Renderer* renderer, const SDL_Rect& area, const PanelInfo& in
 
     if (info.values) {
         const SDL_Rect chart{area.x, area.y + headerH, area.w, area.h - headerH};
-        drawBars(renderer, chart, *info.values, info.maxValue, info.marks);
+        drawBars(renderer, chart, *info.values, info.maxValue, info.marks, info.pivot);
     }
 }
 

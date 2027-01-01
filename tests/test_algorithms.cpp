@@ -52,7 +52,7 @@ TEST_CASE("every algorithm's playback ends sorted for all kinds of input") {
 }
 
 TEST_CASE("algorithm registry") {
-    CHECK(algorithms().size() == 4);
+    CHECK(algorithms().size() == 6);
     REQUIRE(findAlgorithm("insertion") != nullptr);
     CHECK(std::string(findAlgorithm("insertion")->name) == "Insertion sort");
     CHECK(findAlgorithm("bogo") == nullptr);
@@ -101,8 +101,79 @@ TEST_CASE("merge sort: n/2 compares per level, writes but never swaps") {
     CHECK(t.swaps() == 0);
 }
 
+TEST_CASE("quick sort: exact counts on a small sorted list") {
+    // [1..7]: pivot 4 splits into [1,2,3] and [5,6,7], each split by its middle.
+    // A partition of m bars does m-1 compares: 6 + 2 + 2. Each partition parks
+    // the pivot (1 swap) and drops it back in place (1 swap), no other moves.
+    const Track t = playedBack(recordQuick, ascending(7));
+    CHECK(t.comparisons() == 10);
+    CHECK(t.swaps() == 6);
+    CHECK(t.writes() == 0);
+}
+
+TEST_CASE("quick sort: middle pivot stays fast on sorted and reversed input") {
+    for (const auto& input : {ascending(100), reversed(100), makeShuffled(100, 42)}) {
+        const Track t = playedBack(recordQuick, input);
+        CHECK(t.comparisons() < 1000); // quadratic would be 4950
+    }
+}
+
+TEST_CASE("quick sort: marks each pivot and clears the marker at the end") {
+    const std::vector<int> input = makeShuffled(100, 42);
+    const Trace trace = recordQuick(input);
+    const long pivots = std::count_if(trace.begin(), trace.end(),
+                                      [](const Op& op) { return op.kind == OpKind::Pivot; });
+    CHECK(pivots > 10);
+    REQUIRE_FALSE(trace.empty());
+    CHECK(trace.back().kind == OpKind::Pivot);
+    CHECK(trace.back().a == -1);
+
+    // The marker always sits on the pivot's value while it is being partitioned.
+    Track t(input, trace);
+    int pivotValue = -1;
+    for (const Op& op : trace) {
+        t.step();
+        if (op.kind == OpKind::Pivot && op.a >= 0) pivotValue = t.values()[op.a];
+        if (t.pivot() >= 0) CHECK(t.values()[t.pivot()] == pivotValue);
+    }
+    CHECK(t.pivot() == -1);
+}
+
+TEST_CASE("heap sort: builds a max-heap first, then extracts to the right") {
+    const int n = 100;
+    const std::vector<int> input = makeShuffled(n, 42);
+    const Trace trace = recordHeap(input);
+
+    // Replay up to the first extraction, swap(0, n-1): the array must be a max-heap.
+    Track t(input, trace);
+    std::size_t firstExtract = 0;
+    while (!(trace[firstExtract].kind == OpKind::Swap && trace[firstExtract].a == 0 &&
+             trace[firstExtract].b == n - 1)) {
+        ++firstExtract;
+    }
+    t.advance(static_cast<int>(firstExtract));
+    const auto& heap = t.values();
+    CHECK(heap[0] == n);
+    for (int i = 1; i < n; ++i) CHECK(heap[(i - 1) / 2] >= heap[i]);
+
+    // After the first extraction the largest value sits at the far right.
+    t.step();
+    CHECK(t.values()[n - 1] == n);
+}
+
+TEST_CASE("heap sort: counts") {
+    const Track two = playedBack(recordHeap, ascending(2));
+    CHECK(two.comparisons() == 1); // heapify: 2 > 1, swap; extract: swap
+    CHECK(two.swaps() == 2);
+    for (const auto& input : {ascending(100), reversed(100), makeShuffled(100, 42)}) {
+        const Track t = playedBack(recordHeap, input);
+        CHECK(t.comparisons() <= 1400); // about 2 n log2 n
+        CHECK(t.writes() == 0);
+    }
+}
+
 TEST_CASE("the swap-based sorts never write") {
-    for (auto record : {recordBubble, recordInsertion, recordSelection}) {
+    for (auto record : {recordBubble, recordInsertion, recordSelection, recordQuick, recordHeap}) {
         CHECK(playedBack(record, makeShuffled(50, 3)).writes() == 0);
     }
 }
