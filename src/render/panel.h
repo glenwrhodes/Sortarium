@@ -11,6 +11,8 @@ constexpr SDL_Color kBackground{14, 15, 22, 255};
 constexpr SDL_Color kTitleColor{255, 255, 255, 255};
 constexpr SDL_Color kLabelColor{140, 146, 165, 255};
 constexpr SDL_Color kFooterColor{95, 100, 118, 255};
+constexpr SDL_Color kDoneColor{110, 231, 140, 255};
+constexpr SDL_Color kCellBorderColor{38, 41, 56, 255};
 
 // Everything one chart panel shows.
 struct PanelInfo {
@@ -23,6 +25,7 @@ struct PanelInfo {
     Marks marks;
     int pivot = -1; // bar with the pivot marker, or -1
     int gap = 0;    // shell sort's gap, shown in the header when > 0
+    bool done = false; // finished: counters are final, header says "Done"
 };
 
 PanelInfo panelFor(const std::string& name, const Track& track, int maxValue, const Marks& marks);
@@ -38,7 +41,14 @@ void drawBars(SDL_Renderer* renderer, const SDL_Rect& area,
 // Header (name, then a row of counters) above the bar chart.
 void drawPanel(SDL_Renderer* renderer, const SDL_Rect& area, const PanelInfo& info);
 
-// Clears to the background, draws one full-frame panel and the copyright footer.
+// The panel rectangles of a cols x rows grid above the footer, row by row.
+std::vector<SDL_Rect> gridCells(int width, int height, int cols, int rows);
+
+// Clears to the background, draws the panels in a cols x rows grid and the
+// copyright footer. Grid panels get a thin frame that turns green when done.
+void drawFrame(SDL_Renderer* renderer, int width, int height,
+               const std::vector<PanelInfo>& panels, int cols, int rows);
+// One full-frame panel.
 void drawFrame(SDL_Renderer* renderer, int width, int height, const PanelInfo& info);
 
 } // namespace sortarium

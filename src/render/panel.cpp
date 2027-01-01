@@ -105,20 +105,26 @@ PanelInfo panelFor(const std::string& name, const Track& track, int maxValue, co
     info.marks = marks;
     info.pivot = track.pivot();
     info.gap = track.gap();
+    info.done = track.finished();
     return info;
 }
 
 void drawPanel(SDL_Renderer* renderer, const SDL_Rect& area, const PanelInfo& info) {
-    // Text scale follows the panel size: 4 for the title on a 720p frame.
-    const int s = std::max(1, area.h / 200);
+    // Text scale follows the panel size: 4 for the title on a full 720p frame,
+    // 2 in a grid cell.
+    const int s = std::max(1, std::min(area.h / 200, area.w / 300));
     const int titleScale = s + 1;
     const int counterY = area.y + kGlyphHeight * titleScale + s; // below the title's descenders
-    const int headerH = counterY - area.y + kGlyphBaseline * s + 5 * s;
 
     drawText(renderer, area.x, area.y, info.name, titleScale, kTitleColor);
 
-    // Shell sort's gap, small, at the right end of the title row on its baseline.
-    if (info.gap > 0) {
+    if (info.done) {
+        // Finished: a green "Done" at the right end of the title row.
+        const char* done = "Done";
+        drawText(renderer, area.x + area.w - textWidth(done, titleScale), area.y, done, titleScale,
+                 kDoneColor);
+    } else if (info.gap > 0) {
+        // Shell sort's gap, small, at the right end of the title row on its baseline.
         const std::string label = "Gap ";
         const std::string value = std::to_string(info.gap);
         const int y = area.y + kGlyphBaseline * (titleScale - s);
@@ -127,18 +133,25 @@ void drawPanel(SDL_Renderer* renderer, const SDL_Rect& area, const PanelInfo& in
         drawText(renderer, x + labelW, y, value, s, kTitleColor);
     }
 
-    // Counters on their own row. Each column is wide enough for a 6-digit
-    // count, so labels never shift as the numbers grow.
+    // Counters below the title. Each column is wide enough for a 6-digit count,
+    // so labels never shift as the numbers grow; columns that don't fit on the
+    // row wrap onto the next one (narrow grid panels).
     struct Counter { const char* label; long value; };
     const Counter counters[] = {
         {"Comparisons ", info.comparisons}, {"Swaps ", info.swaps}, {"Writes ", info.writes}};
     const int gap = 2 * kGlyphHeight * s;
+    const int rowH = kGlyphHeight * s + 2 * s;
     int x = area.x;
+    int y = counterY;
     for (const Counter& c : counters) {
-        const int labelW = drawText(renderer, x, counterY, c.label, s, kLabelColor) + kGlyphSpacing * s;
-        drawText(renderer, x + labelW, counterY, formatCount(c.value), s, kTitleColor);
-        x += labelW + textWidth("000,000", s) + gap;
+        const int labelW = textWidth(c.label, s) + kGlyphSpacing * s;
+        const int columnW = labelW + textWidth("000,000", s);
+        if (x > area.x && x + columnW > area.x + area.w) { x = area.x; y += rowH; }
+        drawText(renderer, x, y, c.label, s, kLabelColor);
+        drawText(renderer, x + labelW, y, formatCount(c.value), s, kTitleColor);
+        x += columnW + gap;
     }
+    const int headerH = y - area.y + kGlyphHeight * s + 4 * s;
 
     if (info.values) {
         const SDL_Rect chart{area.x, area.y + headerH, area.w, area.h - headerH};
@@ -146,21 +159,73 @@ void drawPanel(SDL_Renderer* renderer, const SDL_Rect& area, const PanelInfo& in
     }
 }
 
-void drawFrame(SDL_Renderer* renderer, int width, int height, const PanelInfo& info) {
+namespace {
+
+int footerScaleFor(int height) { return std::max(1, height / 360); }
+int footerTop(int width, int height) {
+    return height - kGlyphHeight * footerScaleFor(height) - (width / 32) / 3;
+}
+
+// Everything above the footer, inside the frame margins.
+SDL_Rect contentArea(int width, int height) {
+    const int margin = width / 32;
+    const int top = margin * 2 / 3;
+    return {margin, top, width - 2 * margin, footerTop(width, height) - margin / 2 - top};
+}
+
+void drawOutline(SDL_Renderer* renderer, const SDL_Rect& r, int thickness, SDL_Color c) {
+    SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
+    const SDL_Rect sides[] = {{r.x, r.y, r.w, thickness},
+                              {r.x, r.y + r.h - thickness, r.w, thickness},
+                              {r.x, r.y, thickness, r.h},
+                              {r.x + r.w - thickness, r.y, thickness, r.h}};
+    SDL_RenderFillRects(renderer, sides, 4);
+}
+
+} // namespace
+
+std::vector<SDL_Rect> gridCells(int width, int height, int cols, int rows) {
+    const SDL_Rect area = contentArea(width, height);
+    if (cols * rows == 1) return {area};
+    const int gap = width / 64;
+    const int cellW = (area.w - (cols - 1) * gap) / cols;
+    const int cellH = (area.h - (rows - 1) * gap) / rows;
+    std::vector<SDL_Rect> cells;
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            cells.push_back({area.x + c * (cellW + gap), area.y + r * (cellH + gap), cellW, cellH});
+        }
+    }
+    return cells;
+}
+
+void drawFrame(SDL_Renderer* renderer, int width, int height,
+               const std::vector<PanelInfo>& panels, int cols, int rows) {
     SDL_SetRenderDrawColor(renderer, kBackground.r, kBackground.g, kBackground.b, 255);
     SDL_RenderClear(renderer);
 
-    const int margin = width / 32;
-    const int footerScale = std::max(1, height / 360);
-    const int footerH = kGlyphHeight * footerScale;
-    const int footerY = height - footerH - margin / 3;
-    drawText(renderer, (width - textWidth(kCopyright, footerScale)) / 2, footerY,
-             kCopyright, footerScale, kFooterColor);
+    const int fs = footerScaleFor(height);
+    drawText(renderer, (width - textWidth(kCopyright, fs)) / 2, footerTop(width, height),
+             kCopyright, fs, kFooterColor);
 
-    const int top = margin * 2 / 3;
-    const SDL_Rect area{margin, top, width - 2 * margin, footerY - margin / 2 - top};
-    drawPanel(renderer, area, info);
+    const std::vector<SDL_Rect> cells = gridCells(width, height, cols, rows);
+    const bool grid = cells.size() > 1;
+    for (std::size_t i = 0; i < panels.size() && i < cells.size(); ++i) {
+        SDL_Rect area = cells[i];
+        if (grid) {
+            // Each grid panel sits in a thin frame that turns green when it's done.
+            const int pad = std::max(4, width / 160);
+            drawOutline(renderer, area, panels[i].done ? 2 : 1,
+                        panels[i].done ? kDoneColor : kCellBorderColor);
+            area = {area.x + pad, area.y + pad, area.w - 2 * pad, area.h - 2 * pad};
+        }
+        drawPanel(renderer, area, panels[i]);
+    }
     SDL_RenderPresent(renderer);
+}
+
+void drawFrame(SDL_Renderer* renderer, int width, int height, const PanelInfo& info) {
+    drawFrame(renderer, width, height, std::vector<PanelInfo>{info}, 1, 1);
 }
 
 } // namespace sortarium

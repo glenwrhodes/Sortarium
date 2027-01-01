@@ -19,6 +19,7 @@ FetchContent_MakeAvailable(SDL2)
 add_library(sortarium_core STATIC
     src/core/algorithms.cpp
     src/core/font.cpp
+    src/core/lineup.cpp
     src/core/rainbow.cpp
     src/core/shuffle.cpp
     src/core/track.cpp)
@@ -44,6 +45,7 @@ add_executable(sortarium_tests
     tests/test_main.cpp
     tests/test_algorithms.cpp
     tests/test_font.cpp
+    tests/test_lineup.cpp
     tests/test_rainbow.cpp
     tests/test_shuffle.cpp
     tests/test_track.cpp)

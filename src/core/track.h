@@ -37,6 +37,8 @@ public:
     long comparisons() const { return comparisons_; }
     long swaps() const { return swaps_; }
     long writes() const { return writes_; }
+    // Counted operations applied so far (markers excluded).
+    long opsUsed() const { return comparisons_ + swaps_ + writes_; }
     // Position of the current pivot bar, or -1. Follows the bar when it is swapped.
     int pivot() const { return pivot_; }
     // Shell sort's current gap, or 0.
