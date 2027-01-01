@@ -82,6 +82,17 @@ TEST_CASE("the pivot marker follows its bar, is not counted, and is free") {
     CHECK(t.writes() == 0);
 }
 
+TEST_CASE("the gap marker sets the gap and is free") {
+    Track t({2, 1}, {{OpKind::Gap, 1, 0}, {OpKind::Compare, 0, 1}, {OpKind::Swap, 0, 1}, {OpKind::Gap, 0, 0}});
+    Marks m = t.advance(1);
+    CHECK(m.applied == 1);
+    CHECK(t.gap() == 1);
+    CHECK(t.comparisons() == 1);
+    m = t.advance(1);
+    CHECK(t.finished());
+    CHECK(t.gap() == 0);
+}
+
 TEST_CASE("an empty trace is finished from the start") {
     Track t({1, 2}, {});
     CHECK(t.finished());

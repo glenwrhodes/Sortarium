@@ -52,7 +52,7 @@ TEST_CASE("every algorithm's playback ends sorted for all kinds of input") {
 }
 
 TEST_CASE("algorithm registry") {
-    CHECK(algorithms().size() == 6);
+    CHECK(algorithms().size() == 8);
     REQUIRE(findAlgorithm("insertion") != nullptr);
     CHECK(std::string(findAlgorithm("insertion")->name) == "Insertion sort");
     CHECK(findAlgorithm("bogo") == nullptr);
@@ -172,8 +172,78 @@ TEST_CASE("heap sort: counts") {
     }
 }
 
+TEST_CASE("cocktail shaker: reversed n(n-1)/2, sorted n-1, same swaps as bubble") {
+    for (int n : {2, 3, 4, 10, 100}) {
+        CAPTURE(n);
+        const Track t = playedBack(recordCocktail, reversed(n));
+        CHECK(t.comparisons() == triangle(n));
+        CHECK(t.swaps() == triangle(n));
+    }
+    const Track sorted = playedBack(recordCocktail, ascending(6));
+    CHECK(sorted.comparisons() == 5);
+    CHECK(sorted.swaps() == 0);
+
+    // Adjacent-swap sorts all make exactly one swap per out-of-order pair.
+    const auto input = makeShuffled(100, 42);
+    const Track cocktail = playedBack(recordCocktail, input);
+    CHECK(cocktail.swaps() == playedBack(recordBubble, input).swaps());
+    CHECK(cocktail.comparisons() < playedBack(recordBubble, input).comparisons());
+}
+
+TEST_CASE("cocktail shaker: both ends are final after each round trip") {
+    // After one forward and one backward pass, the largest sits at the right
+    // and the smallest at the left.
+    const int n = 100;
+    const auto input = makeShuffled(n, 42);
+    const Trace trace = recordCocktail(input);
+    Track t(input, trace);
+    const int forward = 2 * (n - 1);   // n-1 compares, up to n-1 swaps
+    while (!t.finished() && t.values()[n - 1] != n) t.step();
+    CHECK(static_cast<int>(t.position()) <= forward);
+    while (!t.finished() && t.values()[0] != 1) t.step();
+    CHECK(t.values()[n - 1] == n); // the right end stays put
+}
+
+TEST_CASE("shell sort: gaps, gap markers, and each pass leaves the array gap-sorted") {
+    CHECK(shellGaps(100) == std::vector<int>{57, 23, 10, 4, 1});
+    CHECK(shellGaps(2) == std::vector<int>{1});
+    CHECK(shellGaps(1).empty());
+
+    const auto input = makeShuffled(100, 42);
+    const Trace trace = recordShell(input);
+    Track t(input, trace);
+    std::vector<int> markers;
+    int previousGap = 0;
+    for (const Op& op : trace) {
+        if (op.kind == OpKind::Gap) {
+            markers.push_back(op.a);
+            // The pass with the previous gap just finished: every gap-th run is sorted.
+            if (previousGap > 0) {
+                const auto& v = t.values();
+                for (std::size_t i = previousGap; i < v.size(); ++i) CHECK(v[i - previousGap] <= v[i]);
+            }
+            previousGap = op.a;
+        }
+        t.step();
+        if (op.kind == OpKind::Gap) CHECK(t.gap() == op.a);
+    }
+    CHECK(markers == std::vector<int>{57, 23, 10, 4, 1, 0});
+    CHECK(t.gap() == 0);
+}
+
+TEST_CASE("shell sort: counts") {
+    // On sorted input each gap-g pass compares every bar with the one g back, once.
+    const Track sorted = playedBack(recordShell, ascending(100));
+    CHECK(sorted.comparisons() == (100 - 57) + (100 - 23) + (100 - 10) + (100 - 4) + (100 - 1));
+    CHECK(sorted.swaps() == 0);
+    // Far fewer moves than insertion sort on the same shuffle.
+    const auto input = makeShuffled(100, 42);
+    CHECK(playedBack(recordShell, input).swaps() < playedBack(recordInsertion, input).swaps() / 3);
+}
+
 TEST_CASE("the swap-based sorts never write") {
-    for (auto record : {recordBubble, recordInsertion, recordSelection, recordQuick, recordHeap}) {
+    for (auto record : {recordBubble, recordCocktail, recordInsertion, recordSelection, recordShell,
+                        recordQuick, recordHeap}) {
         CHECK(playedBack(record, makeShuffled(50, 3)).writes() == 0);
     }
 }

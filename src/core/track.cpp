@@ -27,22 +27,26 @@ bool Track::step() {
     case OpKind::Pivot:
         pivot_ = op.a;
         break;
+    case OpKind::Gap:
+        gap_ = op.a;
+        break;
     }
     return true;
 }
 
 Marks Track::advance(int n) {
     Marks m;
-    auto nextIsMarker = [&] { return !finished() && ops_[pos_].kind == OpKind::Pivot; };
+    auto nextIsMarker = [&] { return !finished() && isMarker(ops_[pos_].kind); };
     while (!finished() && (m.applied < n || nextIsMarker())) {
         const Op& op = ops_[pos_];
         switch (op.kind) {
         case OpKind::Compare: m.compareA = op.a; m.compareB = op.b; break;
         case OpKind::Swap:    m.swapA = op.a;    m.swapB = op.b;    break;
         case OpKind::Write:   m.written.push_back(op.a);            break;
-        case OpKind::Pivot:   break;
+        case OpKind::Pivot:
+        case OpKind::Gap:     break;
         }
-        if (op.kind != OpKind::Pivot) ++m.applied;
+        if (!isMarker(op.kind)) ++m.applied;
         step();
     }
     return m;

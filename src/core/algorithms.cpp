@@ -37,6 +37,9 @@ public:
     // Display marker for the current pivot position (-1 clears it).
     void markPivot(int i) { ops_.push_back({OpKind::Pivot, i, 0}); }
 
+    // Display marker for shell sort's current gap (0 clears it).
+    void markGap(int gap) { ops_.push_back({OpKind::Gap, gap, 0}); }
+
     void swap(int i, int j) {
         ops_.push_back({OpKind::Swap, i, j});
         std::swap(a_[i], a_[j]);
@@ -65,6 +68,57 @@ Trace recordBubble(std::vector<int> values) {
         }
         if (!swapped) break;
     }
+    return r.take();
+}
+
+Trace recordCocktail(std::vector<int> values) {
+    Recorder r(std::move(values));
+    // Bubble passes in both directions: forward carries the largest to the
+    // right end, backward carries the smallest to the left end.
+    int start = 0;
+    int end = r.size() - 1;
+    for (;;) {
+        bool swapped = false;
+        for (int i = start; i < end; ++i) {
+            if (r.greater(i, i + 1)) { r.swap(i, i + 1); swapped = true; }
+        }
+        if (!swapped) break;
+        --end;
+
+        swapped = false;
+        for (int i = end - 1; i >= start; --i) {
+            if (r.greater(i, i + 1)) { r.swap(i, i + 1); swapped = true; }
+        }
+        if (!swapped) break;
+        ++start;
+    }
+    return r.take();
+}
+
+std::vector<int> shellGaps(int n) {
+    // Ciura's gap sequence, largest first, keeping only gaps smaller than n.
+    static const int kCiura[] = {701, 301, 132, 57, 23, 10, 4, 1};
+    std::vector<int> gaps;
+    for (int g : kCiura) {
+        if (g < n) gaps.push_back(g);
+    }
+    return gaps;
+}
+
+Trace recordShell(std::vector<int> values) {
+    Recorder r(std::move(values));
+    // Insertion sort over every gap-th bar, for shrinking gaps. Big gaps move
+    // bars far in one swap; the final gap of 1 is a plain insertion sort on an
+    // almost-sorted array.
+    for (int gap : shellGaps(r.size())) {
+        r.markGap(gap);
+        for (int i = gap; i < r.size(); ++i) {
+            for (int j = i; j >= gap && r.greater(j - gap, j); j -= gap) {
+                r.swap(j - gap, j);
+            }
+        }
+    }
+    r.markGap(0);
     return r.take();
 }
 
@@ -174,9 +228,12 @@ Trace recordHeap(std::vector<int> values) {
 
 const std::vector<Algorithm>& algorithms() {
     static const std::vector<Algorithm> all = {
+        // The quadratic sorts first, then the fast ones: four to a row in the grid.
         {"bubble", "Bubble sort", recordBubble},
+        {"cocktail", "Cocktail shaker", recordCocktail},
         {"insertion", "Insertion sort", recordInsertion},
         {"selection", "Selection sort", recordSelection},
+        {"shell", "Shell sort", recordShell},
         {"merge", "Merge sort", recordMerge},
         {"quick", "Quick sort", recordQuick},
         {"heap", "Heap sort", recordHeap},

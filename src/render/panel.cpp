@@ -104,6 +104,7 @@ PanelInfo panelFor(const std::string& name, const Track& track, int maxValue, co
     info.writes = track.writes();
     info.marks = marks;
     info.pivot = track.pivot();
+    info.gap = track.gap();
     return info;
 }
 
@@ -115,6 +116,16 @@ void drawPanel(SDL_Renderer* renderer, const SDL_Rect& area, const PanelInfo& in
     const int headerH = counterY - area.y + kGlyphBaseline * s + 5 * s;
 
     drawText(renderer, area.x, area.y, info.name, titleScale, kTitleColor);
+
+    // Shell sort's gap, small, at the right end of the title row on its baseline.
+    if (info.gap > 0) {
+        const std::string label = "Gap ";
+        const std::string value = std::to_string(info.gap);
+        const int y = area.y + kGlyphBaseline * (titleScale - s);
+        const int x = area.x + area.w - textWidth(label + value, s);
+        const int labelW = drawText(renderer, x, y, label, s, kLabelColor) + kGlyphSpacing * s;
+        drawText(renderer, x + labelW, y, value, s, kTitleColor);
+    }
 
     // Counters on their own row. Each column is wide enough for a 6-digit
     // count, so labels never shift as the numbers grow.

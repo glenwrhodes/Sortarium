@@ -22,6 +22,7 @@ struct PanelInfo {
     long writes = 0;
     Marks marks;
     int pivot = -1; // bar with the pivot marker, or -1
+    int gap = 0;    // shell sort's gap, shown in the header when > 0
 };
 
 PanelInfo panelFor(const std::string& name, const Track& track, int maxValue, const Marks& marks);
