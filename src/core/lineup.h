@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <vector>
 
 #include "core/algorithms.h"
@@ -26,9 +27,19 @@ public:
     // used; tracks that needed the same number share a place.
     int place(std::size_t i) const;
 
+    // Number of advance() calls so far.
+    int ticks() const { return ticks_; }
+    // The tick on which track i finished (0 if it started finished), or -1.
+    int finishTick(std::size_t i) const { return finishTick_[i]; }
+
 private:
     std::vector<const Algorithm*> algos_;
     std::vector<Track> tracks_;
+    std::vector<int> finishTick_;
+    int ticks_ = 0;
 };
+
+// 1 -> "1st", 2 -> "2nd", 11 -> "11th", 23 -> "23rd".
+std::string ordinal(int n);
 
 } // namespace sortarium

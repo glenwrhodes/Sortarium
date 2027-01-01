@@ -65,6 +65,44 @@ TEST_CASE("places follow the number of operations each sort needed") {
     }
 }
 
+TEST_CASE("the race lineup finishes in order, one tick each") {
+    Lineup race({findAlgorithm("bubble"), findAlgorithm("insertion"), findAlgorithm("merge"),
+                 findAlgorithm("quick")},
+                makeShuffled(100, 42));
+    CHECK(race.ticks() == 0);
+    for (std::size_t i = 0; i < race.size(); ++i) CHECK(race.finishTick(i) == -1);
+    while (!race.allFinished()) race.advance(24);
+
+    // Quick, Merge, Insertion, Bubble.
+    CHECK(race.place(3) == 1);
+    CHECK(race.place(2) == 2);
+    CHECK(race.place(1) == 3);
+    CHECK(race.place(0) == 4);
+    // Finishing ticks agree with places, and the last finisher ended the race.
+    CHECK(race.finishTick(3) <= race.finishTick(2));
+    CHECK(race.finishTick(2) <= race.finishTick(1));
+    CHECK(race.finishTick(1) <= race.finishTick(0));
+    CHECK(race.finishTick(0) == race.ticks());
+    // Each finished on the tick that used its last operation.
+    for (std::size_t i = 0; i < race.size(); ++i) {
+        const long ops = race.track(i).opsTotal();
+        CHECK(race.finishTick(i) == static_cast<int>((ops + 23) / 24));
+    }
+}
+
+TEST_CASE("ordinal suffixes") {
+    CHECK(ordinal(1) == "1st");
+    CHECK(ordinal(2) == "2nd");
+    CHECK(ordinal(3) == "3rd");
+    CHECK(ordinal(4) == "4th");
+    CHECK(ordinal(11) == "11th");
+    CHECK(ordinal(12) == "12th");
+    CHECK(ordinal(13) == "13th");
+    CHECK(ordinal(21) == "21st");
+    CHECK(ordinal(102) == "102nd");
+    CHECK(ordinal(111) == "111th");
+}
+
 TEST_CASE("identical runs tie for a place") {
     const Algorithm* quick = findAlgorithm("quick");
     Lineup lineup({quick, quick, findAlgorithm("bubble")}, makeShuffled(30, 1));

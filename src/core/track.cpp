@@ -5,7 +5,11 @@
 namespace sortarium {
 
 Track::Track(std::vector<int> initial, Trace ops)
-    : values_(std::move(initial)), ops_(std::move(ops)) {}
+    : values_(std::move(initial)), ops_(std::move(ops)) {
+    for (const Op& op : ops_) {
+        if (!isMarker(op.kind)) ++opsTotal_;
+    }
+}
 
 bool Track::step() {
     if (finished()) return false;

@@ -39,6 +39,12 @@ public:
     long writes() const { return writes_; }
     // Counted operations applied so far (markers excluded).
     long opsUsed() const { return comparisons_ + swaps_ + writes_; }
+    // Counted operations in the whole recording.
+    long opsTotal() const { return opsTotal_; }
+    // How far through the recording, 0..1 (1 for an empty recording).
+    double progress() const {
+        return opsTotal_ == 0 ? 1.0 : static_cast<double>(opsUsed()) / static_cast<double>(opsTotal_);
+    }
     // Position of the current pivot bar, or -1. Follows the bar when it is swapped.
     int pivot() const { return pivot_; }
     // Shell sort's current gap, or 0.
@@ -51,6 +57,7 @@ private:
     long comparisons_ = 0;
     long swaps_ = 0;
     long writes_ = 0;
+    long opsTotal_ = 0;
     int pivot_ = -1;
     int gap_ = 0;
 };

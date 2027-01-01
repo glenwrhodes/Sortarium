@@ -93,6 +93,18 @@ TEST_CASE("the gap marker sets the gap and is free") {
     CHECK(t.gap() == 0);
 }
 
+TEST_CASE("progress counts only real operations") {
+    Track t({2, 1}, {{OpKind::Pivot, 1, 0}, {OpKind::Compare, 0, 1}, {OpKind::Swap, 0, 1},
+                     {OpKind::Compare, 0, 1}, {OpKind::Pivot, -1, 0}});
+    CHECK(t.opsTotal() == 3);
+    CHECK(t.progress() == doctest::Approx(0.0));
+    t.advance(1);
+    CHECK(t.progress() == doctest::Approx(1.0 / 3));
+    t.advance(5);
+    CHECK(t.progress() == doctest::Approx(1.0));
+    CHECK(Track({1}, {}).progress() == doctest::Approx(1.0));
+}
+
 TEST_CASE("an empty trace is finished from the start") {
     Track t({1, 2}, {});
     CHECK(t.finished());

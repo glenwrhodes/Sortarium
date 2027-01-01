@@ -13,6 +13,11 @@ constexpr SDL_Color kLabelColor{140, 146, 165, 255};
 constexpr SDL_Color kFooterColor{95, 100, 118, 255};
 constexpr SDL_Color kDoneColor{110, 231, 140, 255};
 constexpr SDL_Color kCellBorderColor{38, 41, 56, 255};
+constexpr SDL_Color kProgressColor{170, 176, 196, 255};
+constexpr SDL_Color kGoldColor{255, 203, 64, 255};
+constexpr SDL_Color kSilverColor{204, 211, 224, 255};
+constexpr SDL_Color kBronzeColor{222, 142, 82, 255};
+constexpr SDL_Color kSteelColor{122, 130, 152, 255};
 
 // Everything one chart panel shows.
 struct PanelInfo {
@@ -26,7 +31,12 @@ struct PanelInfo {
     int pivot = -1; // bar with the pivot marker, or -1
     int gap = 0;    // shell sort's gap, shown in the header when > 0
     bool done = false; // finished: counters are final, header says "Done"
+    double progress = -1; // 0..1 draws a progress bar under the counters; < 0 hides it
+    int place = 0;        // > 0 draws a big "1st"/"2nd"/... badge over the chart
+    int placeAge = 0;     // frames since the badge appeared (it lands over a few frames)
 };
+
+constexpr int kBadgeLandFrames = 6;
 
 PanelInfo panelFor(const std::string& name, const Track& track, int maxValue, const Marks& marks);
 

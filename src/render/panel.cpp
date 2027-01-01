@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "core/font.h"
+#include "core/lineup.h"
 #include "core/rainbow.h"
 #include "render/text.h"
 
@@ -109,10 +110,29 @@ PanelInfo panelFor(const std::string& name, const Track& track, int maxValue, co
     return info;
 }
 
+// A big place badge ("1st", ...) in a coloured box, centred on (cx, cy).
+// `scale` is the font scale; the box grows with it.
+static void drawBadge(SDL_Renderer* renderer, int cx, int cy, int place, int scale) {
+    const std::string label = ordinal(place);
+    const SDL_Color fill = place == 1 ? kGoldColor : place == 2 ? kSilverColor
+                         : place == 3 ? kBronzeColor : kSteelColor;
+    const int textW = textWidth(label, scale);
+    const int textH = kGlyphBaseline * scale;
+    const int pad = 2 * scale;
+    const SDL_Rect box{cx - textW / 2 - pad, cy - textH / 2 - pad, textW + 2 * pad, textH + 2 * pad};
+    // A dark drop shadow so the badge stands off the bars behind it.
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    const SDL_Rect shadow{box.x + scale / 2 + 1, box.y + scale / 2 + 1, box.w, box.h};
+    SDL_RenderFillRect(renderer, &shadow);
+    SDL_SetRenderDrawColor(renderer, fill.r, fill.g, fill.b, 255);
+    SDL_RenderFillRect(renderer, &box);
+    drawText(renderer, box.x + pad, box.y + pad, label, scale, kBackground);
+}
+
 void drawPanel(SDL_Renderer* renderer, const SDL_Rect& area, const PanelInfo& info) {
-    // Text scale follows the panel size: 4 for the title on a full 720p frame,
-    // 2 in a grid cell.
-    const int s = std::max(1, std::min(area.h / 200, area.w / 300));
+    // Text scale follows the panel size: 3 for the counters on a full 720p
+    // frame, 1 in a 720p grid cell, 2 in a 1080p grid cell.
+    const int s = std::max(1, std::min(area.h / 200, area.w / 200));
     const int titleScale = s + 1;
     const int counterY = area.y + kGlyphHeight * titleScale + s; // below the title's descenders
 
@@ -133,29 +153,52 @@ void drawPanel(SDL_Renderer* renderer, const SDL_Rect& area, const PanelInfo& in
         drawText(renderer, x + labelW, y, value, s, kTitleColor);
     }
 
-    // Counters below the title. Each column is wide enough for a 6-digit count,
-    // so labels never shift as the numbers grow; columns that don't fit on the
-    // row wrap onto the next one (narrow grid panels).
+    // Counters below the title. Each column is wide enough for a 5-digit count
+    // (100 bars never need more), so labels never shift as the numbers grow;
+    // columns that don't fit on the row wrap onto the next one.
     struct Counter { const char* label; long value; };
     const Counter counters[] = {
         {"Comparisons ", info.comparisons}, {"Swaps ", info.swaps}, {"Writes ", info.writes}};
-    const int gap = 2 * kGlyphHeight * s;
+    const int gap = kGlyphHeight * s;
     const int rowH = kGlyphHeight * s + 2 * s;
     int x = area.x;
     int y = counterY;
     for (const Counter& c : counters) {
         const int labelW = textWidth(c.label, s) + kGlyphSpacing * s;
-        const int columnW = labelW + textWidth("000,000", s);
+        const int columnW = labelW + textWidth("00,000", s);
         if (x > area.x && x + columnW > area.x + area.w) { x = area.x; y += rowH; }
         drawText(renderer, x, y, c.label, s, kLabelColor);
         drawText(renderer, x + labelW, y, formatCount(c.value), s, kTitleColor);
         x += columnW + gap;
     }
-    const int headerH = y - area.y + kGlyphHeight * s + 4 * s;
+    int headerBottom = y + kGlyphHeight * s + 3 * s;
 
+    // Progress through the recording: a thin bar the width of the panel.
+    if (info.progress >= 0) {
+        const int barH = std::max(3, 2 * s);
+        const SDL_Rect track{area.x, headerBottom, area.w, barH};
+        SDL_SetRenderDrawColor(renderer, kCellBorderColor.r, kCellBorderColor.g, kCellBorderColor.b, 255);
+        SDL_RenderFillRect(renderer, &track);
+        const double p = std::clamp(info.progress, 0.0, 1.0);
+        const SDL_Color c = info.done ? kDoneColor : kProgressColor;
+        SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
+        const SDL_Rect fill{area.x, headerBottom, static_cast<int>(area.w * p + 0.5), barH};
+        SDL_RenderFillRect(renderer, &fill);
+        headerBottom += barH + 3 * s;
+    }
+
+    const SDL_Rect chart{area.x, headerBottom, area.w, area.y + area.h - headerBottom};
     if (info.values) {
-        const SDL_Rect chart{area.x, area.y + headerH, area.w, area.h - headerH};
         drawBars(renderer, chart, *info.values, info.maxValue, info.marks, info.pivot);
+    }
+
+    if (info.place > 0) {
+        // Lands from twice its size down to its resting size over a few frames,
+        // in the upper-left of the chart, which a sorted rainbow leaves empty.
+        const int base = std::max(2, chart.h / 40);
+        const int age = std::clamp(info.placeAge, 0, kBadgeLandFrames);
+        const int scale = base + base * (kBadgeLandFrames - age) / kBadgeLandFrames;
+        drawBadge(renderer, chart.x + chart.w / 4, chart.y + chart.h / 3, info.place, scale);
     }
 }
 
