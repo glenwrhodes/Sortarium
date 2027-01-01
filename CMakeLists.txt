@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.20)
+project(Sortarium VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+# --- SDL2, fetched and built statically inside the build folder -------------
+include(FetchContent)
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_TEST OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(SDL2
+    URL https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(SDL2)
+
+# --- Core logic: no SDL, fully unit-testable --------------------------------
+add_library(sortarium_core STATIC
+    src/core/algorithms.cpp
+    src/core/rainbow.cpp
+    src/core/shuffle.cpp
+    src/core/track.cpp)
+target_include_directories(sortarium_core PUBLIC src)
+
+# --- Rendering: draws into any SDL_Renderer, saves PNGs ---------------------
+add_library(sortarium_render STATIC
+    src/render/panel.cpp
+    src/render/offscreen.cpp
+    src/render/png.cpp)
+target_include_directories(sortarium_render PUBLIC src PRIVATE third_party)
+target_link_libraries(sortarium_render PUBLIC sortarium_core SDL2::SDL2-static)
+target_compile_definitions(sortarium_render PUBLIC SDL_MAIN_HANDLED)
+
+# --- The app ----------------------------------------------------------------
+add_executable(sortarium src/main.cpp)
+target_link_libraries(sortarium PRIVATE sortarium_render)
+
+# --- Tests ------------------------------------------------------------------
+enable_testing()
+add_executable(sortarium_tests
+    tests/test_main.cpp
+    tests/test_algorithms.cpp
+    tests/test_rainbow.cpp
+    tests/test_shuffle.cpp
+    tests/test_track.cpp)
+target_include_directories(sortarium_tests PRIVATE third_party)
+target_link_libraries(sortarium_tests PRIVATE sortarium_core)
+add_test(NAME unit COMMAND sortarium_tests)
+add_test(NAME check COMMAND sortarium --check)

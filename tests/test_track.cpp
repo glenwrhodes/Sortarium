@@ -1,0 +1,54 @@
+#include "doctest.h"
+
+#include "core/track.h"
+
+using namespace sortarium;
+
+namespace {
+// Compare(0,1), Swap(0,1), Compare(1,2) on {2,1,3}.
+Track sample() {
+    return Track({2, 1, 3}, {{OpKind::Compare, 0, 1}, {OpKind::Swap, 0, 1}, {OpKind::Compare, 1, 2}});
+}
+} // namespace
+
+TEST_CASE("track applies one operation per step and counts them") {
+    Track t = sample();
+    CHECK(t.totalOps() == 3);
+    CHECK(t.step()); // compare: array unchanged
+    CHECK(t.values() == std::vector<int>{2, 1, 3});
+    CHECK(t.comparisons() == 1);
+    CHECK(t.step()); // swap
+    CHECK(t.values() == std::vector<int>{1, 2, 3});
+    CHECK(t.swaps() == 1);
+    CHECK(t.step());
+    CHECK(t.finished());
+    CHECK_FALSE(t.step()); // finished: nothing more happens
+    CHECK(t.position() == 3);
+    CHECK(t.comparisons() == 2);
+}
+
+TEST_CASE("advance reports the latest compare and swap it applied") {
+    Track t = sample();
+    Marks m = t.advance(2);
+    CHECK(m.applied == 2);
+    CHECK(m.compareA == 0);
+    CHECK(m.compareB == 1);
+    CHECK(m.swapped());
+    CHECK(m.swapA == 0);
+
+    m = t.advance(10); // only one left
+    CHECK(m.applied == 1);
+    CHECK(m.compareA == 1);
+    CHECK(m.compareB == 2);
+    CHECK_FALSE(m.swapped());
+
+    m = t.advance(5); // finished: no marks
+    CHECK(m.applied == 0);
+    CHECK_FALSE(m.compared());
+}
+
+TEST_CASE("an empty trace is finished from the start") {
+    Track t({1, 2}, {});
+    CHECK(t.finished());
+    CHECK(t.advance(3).applied == 0);
+}

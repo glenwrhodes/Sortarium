@@ -1,0 +1,45 @@
+#pragma once
+#include <cstddef>
+#include <vector>
+
+#include "core/ops.h"
+
+namespace sortarium {
+
+// What a batch of steps touched, for drawing highlights. -1 means none.
+struct Marks {
+    int compareA = -1, compareB = -1; // latest pair compared in the batch
+    int swapA = -1, swapB = -1;       // latest pair swapped in the batch
+    int applied = 0;                  // operations actually applied
+
+    bool compared() const { return compareA >= 0; }
+    bool swapped() const { return swapA >= 0; }
+};
+
+// Replays a recorded trace on its starting array, one operation at a time,
+// counting comparisons and swaps as it goes.
+class Track {
+public:
+    Track(std::vector<int> initial, Trace ops);
+
+    // Applies the next operation. Returns false (and does nothing) once finished.
+    bool step();
+    // Applies up to n operations and reports what they touched.
+    Marks advance(int n);
+
+    bool finished() const { return pos_ >= ops_.size(); }
+    const std::vector<int>& values() const { return values_; }
+    std::size_t position() const { return pos_; }
+    std::size_t totalOps() const { return ops_.size(); }
+    long comparisons() const { return comparisons_; }
+    long swaps() const { return swaps_; }
+
+private:
+    std::vector<int> values_;
+    Trace ops_;
+    std::size_t pos_ = 0;
+    long comparisons_ = 0;
+    long swaps_ = 0;
+};
+
+} // namespace sortarium
