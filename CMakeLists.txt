@@ -18,6 +18,7 @@ FetchContent_MakeAvailable(SDL2)
 # --- Core logic: no SDL, fully unit-testable --------------------------------
 add_library(sortarium_core STATIC
     src/core/algorithms.cpp
+    src/core/font.cpp
     src/core/rainbow.cpp
     src/core/shuffle.cpp
     src/core/track.cpp)
@@ -27,7 +28,8 @@ target_include_directories(sortarium_core PUBLIC src)
 add_library(sortarium_render STATIC
     src/render/panel.cpp
     src/render/offscreen.cpp
-    src/render/png.cpp)
+    src/render/png.cpp
+    src/render/text.cpp)
 target_include_directories(sortarium_render PUBLIC src PRIVATE third_party)
 target_link_libraries(sortarium_render PUBLIC sortarium_core SDL2::SDL2-static)
 target_compile_definitions(sortarium_render PUBLIC SDL_MAIN_HANDLED)
@@ -41,6 +43,7 @@ enable_testing()
 add_executable(sortarium_tests
     tests/test_main.cpp
     tests/test_algorithms.cpp
+    tests/test_font.cpp
     tests/test_rainbow.cpp
     tests/test_shuffle.cpp
     tests/test_track.cpp)

@@ -99,15 +99,26 @@ int runCheck(std::uint32_t seed) {
 
     Offscreen off(kWidth, kHeight);
     if (!off.ok()) { std::fprintf(stderr, "check: offscreen renderer failed: %s\n", SDL_GetError()); return 1; }
-    drawFrame(off.renderer(), kWidth, kHeight, values, kBars);
+    drawFrame(off.renderer(), kWidth, kHeight, panelFor("Bubble sort", bubble, kBars, {}));
 
-    if (!sameColor(pixelAt(off.surface(), 1, 1), kBackground)) {
+    SDL_Surface* s = off.surface();
+    if (!sameColor(pixelAt(s, 1, 1), kBackground)) {
         std::fprintf(stderr, "check: corner is not background\n"); return 1;
     }
-    // The bottom row of the chart area is covered by bars, so it must not be background.
-    const int margin = kWidth / 32;
-    if (sameColor(pixelAt(off.surface(), margin + 2, kHeight - margin - 1), kBackground)) {
-        std::fprintf(stderr, "check: no bar drawn\n"); return 1;
+    auto count = [&](int y0, int y1, auto pred) {
+        int n = 0;
+        for (int y = y0; y < y1; ++y)
+            for (int x = 0; x < kWidth; ++x) n += pred(pixelAt(s, x, y)) ? 1 : 0;
+        return n;
+    };
+    if (count(0, 70, [](SDL_Color c) { return sameColor(c, kTitleColor); }) == 0) {
+        std::fprintf(stderr, "check: no title or counters drawn\n"); return 1;
+    }
+    if (count(kHeight - 40, kHeight, [](SDL_Color c) { return sameColor(c, kFooterColor); }) == 0) {
+        std::fprintf(stderr, "check: no copyright footer drawn\n"); return 1;
+    }
+    if (count(kHeight / 3, kHeight * 2 / 3, [](SDL_Color c) { return !sameColor(c, kBackground); }) < 10000) {
+        std::fprintf(stderr, "check: bars missing\n"); return 1;
     }
     std::puts("Sortarium check OK");
     return 0;
@@ -133,7 +144,7 @@ int runFrames(const Options& o) {
             if (track.finished() && held++ >= kHoldFrames) break;
             marks = track.advance(o.speed);
         }
-        drawFrame(off.renderer(), kWidth, kHeight, track.values(), kBars, marks);
+        drawFrame(off.renderer(), kWidth, kHeight, panelFor("Bubble sort", track, kBars, marks));
         char name[32];
         std::snprintf(name, sizeof name, "frame_%05d.png", f);
         const std::string path = (std::filesystem::path(o.framesDir) / name).string();
